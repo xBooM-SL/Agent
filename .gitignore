@@ -5,7 +5,6 @@ state/
 storage/
 workspace/
 private-references/
-android/
 node_modules/
 __pycache__/
 *.pyc
