@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { --spring: cubic-bezier(.34,1.56,.64,1); --ease: cubic-bezier(.22,1,.36,1); --line: rgba(255,255,255,.18); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: #050b10; color: #e2f1f3; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+  body::before { content: ""; position: fixed; inset: -25%; z-index: 0; filter: blur(26px); animation: drift 24s ease-in-out infinite alternate;
+    background: radial-gradient(38% 30% at 18% 14%, rgba(111,214,238,.55), transparent 70%), radial-gradient(34% 28% at 86% 32%, rgba(255,178,30,.32), transparent 70%),
+                radial-gradient(44% 36% at 58% 92%, rgba(124,92,255,.42), transparent 70%), radial-gradient(30% 24% at 8% 78%, rgba(52,211,153,.24), transparent 70%); }
+  @keyframes drift { 50% { transform: translate3d(-5%, 4%, 0) rotate(6deg) scale(1.08); } to { transform: translate3d(4%, -5%, 0) rotate(-5deg) scale(1.15); } }
+  main { position: relative; z-index: 1; height: 100%; display: grid; place-items: center; padding: 24px; }
+  .card { width: min(380px, 100%); padding: 30px 24px 24px; text-align: center; border-radius: 34px; border: 1px solid var(--line);
+    background: linear-gradient(145deg, rgba(255,255,255,.17), rgba(255,255,255,.04) 55%, rgba(255,255,255,.09));
+    -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.5), inset 0 -16px 30px rgba(255,255,255,.03), 0 24px 60px rgba(0,0,0,.5);
+    animation: rise .9s var(--ease) both; position: relative; overflow: hidden; }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(115deg, transparent 32%, rgba(255,255,255,.2) 48%, transparent 64%) 150% 0 / 260% 100% no-repeat; animation: sheen 1.8s ease-out .3s both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(40px) scale(.94); } }
+  @keyframes sheen { to { background-position: -60% 0; } }
+  .logo { position: relative; width: 112px; height: 112px; margin: 0 auto 14px; display: grid; place-items: center; }
+  .logo img { width: 84px; height: 84px; z-index: 1; filter: drop-shadow(0 0 14px rgba(111,214,238,.6)); animation: float 4s ease-in-out infinite; }
+  .logo i { position: absolute; inset: 0; border-radius: 50%; border: 2px dashed rgba(111,214,238,.55); animation: spin 14s linear infinite; }
+  .logo i + i { inset: 10px; border-color: rgba(255,178,30,.5); animation-duration: 9s; animation-direction: reverse; }
+  @keyframes spin { to { transform: rotate(360deg); } } @keyframes float { 50% { transform: translateY(-5px); } }
+  h1 { margin: 0; font: 800 22px/1 ui-monospace, monospace; letter-spacing: .24em; } h1 b { color: #ffb21e; font-weight: 800; }
+  .sub { margin: 6px 0 22px; font: 600 10px/1 ui-monospace, monospace; letter-spacing: .28em; color: #93b8be; }
+  #msg { min-height: 48px; margin: 0 0 18px; color: #cfe6ea; font-size: 15px; white-space: pre-line; transition: opacity .3s; }
+  #msg.err { color: #ff9aa8; }
+  button { width: 100%; height: 56px; border-radius: 28px; font: 700 15px/1 ui-monospace, monospace; letter-spacing: .12em; color: #fff; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.4); background: linear-gradient(180deg, rgba(111,214,238,.6), rgba(111,214,238,.2));
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.6), 0 10px 30px rgba(111,214,238,.3); transition: transform .35s var(--spring), opacity .3s; }
+  button:active { transform: scale(.94); }
+  button:disabled { opacity: .55; }
+  .dots { display: none; justify-content: center; gap: 7px; margin-bottom: 18px; }
+  body.busy .dots { display: flex; } body.busy button { pointer-events: none; }
+  .dots span { width: 9px; height: 9px; border-radius: 50%; background: #6fd6ee; animation: bounce 1s var(--spring) infinite; }
+  .dots span:nth-child(2) { animation-delay: .15s; } .dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 50% { transform: translateY(-9px); opacity: .5; } }
+  .hint { margin-top: 16px; font-size: 12px; color: #7da3a9; line-height: 1.5; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style></head>
+<body><main><div class="card">
+  <div class="logo"><i></i><i></i><img src="emblem.png" alt=""></div>
+  <h1>AGENT <b>PEPA</b></h1>
+  <div class="sub">FACTORY // CONTROL ROOM</div>
+  <p id="msg">Pepa is not running yet.</p>
+  <div class="dots"><span></span><span></span><span></span></div>
+  <button id="go" type="button">START PEPA</button>
+  <div class="hint">Pepa runs inside Termux on this phone.<br>The first start takes about 20 seconds.</div>
+</div></main>
+<script>
+  var msg = document.getElementById('msg'), go = document.getElementById('go');
+  function setStatus(text, busy, err) {
+    msg.textContent = text; msg.className = err ? 'err' : '';
+    document.body.classList.toggle('busy', !!busy); go.disabled = !!busy;
+    go.textContent = err ? 'TRY AGAIN' : 'START PEPA';
+  }
+  go.onclick = function () { if (window.PepaBridge) PepaBridge.start(); else setStatus('Open this inside the Agent Pepa app.', false, true); };
+</script></body></html>

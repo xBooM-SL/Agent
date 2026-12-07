@@ -1,6 +1,5 @@
 package app.pepa.mobile
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
@@ -12,47 +11,47 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
 /**
  * Agent Pepa: a thin shell around the Control Room.
- * Pepa runs inside Termux on this same phone (127.0.0.1:8790). If it is not running, this screen asks
- * Termux to start it (termux/start.sh) and opens the page as soon as it answers.
+ * Pepa runs inside Termux on this same phone (127.0.0.1:8790). While she is not running the app shows a glass
+ * welcome page (assets/welcome.html) with a Start button; the button asks Termux to run termux/start.sh,
+ * and the Control Room opens as soon as the server answers.
  */
 class MainActivity : Activity() {
     private val base = "http://127.0.0.1:8790"
+    private val welcome = "file:///android_asset/welcome.html"
     private val startScript = "/data/data/com.termux/files/home/pepa/termux/start.sh"
     private val termuxPerm = "com.termux.permission.RUN_COMMAND"
     private val ui = Handler(Looper.getMainLooper())
 
     private lateinit var web: WebView
-    private lateinit var gate: LinearLayout
-    private lateinit var gateText: TextView
-    private lateinit var startBtn: Button
-    private var loaded = false
+    private var onServer = false      // true while the Control Room (not the welcome page) is shown
     private var waiting = false
     private var filePicker: ValueCallback<Array<Uri>>? = null
+
+    /** Called by welcome.html (the Start button). */
+    inner class Bridge {
+        @JavascriptInterface fun start() { ui.post { startPepa() } }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#050B10")) }
-
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#050B10"))
             settings.javaScriptEnabled = true
@@ -60,13 +59,15 @@ class MainActivity : Activity() {
             settings.allowFileAccess = false
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = settings.userAgentString + " PepaApp/1.0"
+            addJavascriptInterface(Bridge(), "PepaBridge")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                    if (r.url.host == "127.0.0.1" || r.url.host == "localhost") return false
+                    val h = r.url.host
+                    if (r.url.scheme == "file" || h == "127.0.0.1" || h == "localhost") return false
                     startActivity(Intent(Intent.ACTION_VIEW, r.url)); return true
                 }
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-                    if (r.isForMainFrame) { loaded = false; showGate("Pepa is not answering.") }
+                    if (r.isForMainFrame && onServer) { onServer = false; web.loadUrl(welcome) }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -77,32 +78,17 @@ class MainActivity : Activity() {
             }
         }
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-
-        gateText = TextView(this).apply { setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
-        startBtn = Button(this).apply { text = "Start Pepa in Termux"; setOnClickListener { startPepa() } }
-        gate = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#050B10")); setPadding(48, 48, 48, 48)
-            addView(gateText); addView(startBtn)
-        }
-        root.addView(gate, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        web.loadUrl(welcome)
     }
 
     override fun onResume() {
         super.onResume()
-        if (!loaded) probeOnce()
+        if (!onServer && !waiting) thread { if (alive()) openPage() }
     }
 
-    private fun showGate(msg: String) {
-        ui.post { gateText.text = msg; startBtn.isEnabled = true; gate.visibility = View.VISIBLE }
-    }
-
-    /** Is the server up right now? If yes open the page, if not show the start screen. */
-    private fun probeOnce() {
-        thread {
-            if (alive()) openPage() else showGate("Pepa is not running.\nTap the button to start her in Termux.")
-        }
+    private fun status(text: String, busy: Boolean, err: Boolean = false) = ui.post {
+        if (!onServer) web.evaluateJavascript("setStatus(${JSONObject.quote(text)},$busy,$err)", null)
     }
 
     private fun alive(): Boolean = try {
@@ -111,13 +97,11 @@ class MainActivity : Activity() {
         val ok = c.responseCode == 200; c.disconnect(); ok
     } catch (e: Exception) { false }
 
-    private fun openPage() = ui.post {
-        gate.visibility = View.GONE
-        if (!loaded) { loaded = true; web.loadUrl(base) }
-    }
+    private fun openPage() = ui.post { if (!onServer) { onServer = true; web.loadUrl(base) } }
 
     private fun startPepa() {
         if (checkSelfPermission(termuxPerm) != PackageManager.PERMISSION_GRANTED) {
+            status("Allow \"Run commands in Termux\" on the next screen.", false)
             requestPermissions(arrayOf(termuxPerm), 1); return
         }
         try {
@@ -130,10 +114,9 @@ class MainActivity : Activity() {
             }
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
         } catch (e: Exception) {
-            showGate("Could not reach Termux (${e.javaClass.simpleName}).\nInstall Termux from F-Droid and run termux/setup.sh once."); return
+            status("Could not reach Termux (${e.javaClass.simpleName}).\nInstall Termux from F-Droid and run termux/setup.sh once.", false, true); return
         }
-        gateText.text = "Starting Pepa… (the first start can take about 20 seconds)"
-        startBtn.isEnabled = false
+        status("Starting Pepa…", true)
         waitForServer(System.currentTimeMillis() + 90_000)
     }
 
@@ -146,14 +129,14 @@ class MainActivity : Activity() {
                 Thread.sleep(1500)
             }
             waiting = false
-            showGate("Pepa did not start.\nOpen Termux and run: bash ~/pepa/termux/start.sh\nthen check ~/pepa/state/server.log")
+            status("Pepa did not start.\nIn Termux run: bash ~/pepa/termux/start.sh\nthen check ~/pepa/state/server.log", false, true)
         }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startPepa()
-        else showGate("Permission to run Termux commands was refused.\nAllow it in Android Settings > Apps > Agent Pepa > Permissions.")
+        else status("Permission refused.\nAllow it in Android Settings > Apps > Agent Pepa > Permissions.", false, true)
     }
 
     @Deprecated("fine for a plain Activity")
@@ -165,6 +148,6 @@ class MainActivity : Activity() {
 
     @Deprecated("fine for a plain Activity")
     override fun onBackPressed() {
-        if (gate.visibility != View.VISIBLE && web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (onServer && web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 }
