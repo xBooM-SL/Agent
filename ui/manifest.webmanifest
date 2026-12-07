@@ -1,0 +1,12 @@
+{
+  "name": "Agent Pepa — Control Room",
+  "short_name": "Pepa",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a1213",
+  "theme_color": "#0a1213",
+  "icons": [
+    { "src": "/ui/brand/emblem-160.png", "sizes": "160x160", "type": "image/png" },
+    { "src": "/ui/brand/emblem-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
